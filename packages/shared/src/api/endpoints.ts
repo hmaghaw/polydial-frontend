@@ -22,7 +22,10 @@ export const authApi = {
   resetPassword: (token: string, password: string) => http.post<{ message: string }>("/auth/reset-password", { token, password }),
   verifyEmail: (token: string) => http.post<{ message: string }>("/auth/verify-email", { token }),
   resendVerification: (email: string) => http.post<{ message: string }>("/auth/resend-verification", { email }),
-  oauthCallback: (provider: string, code: string, state?: string) => http.post<T.Session>(`/auth/oauth/${provider}/callback`, { code, state }),
+  oauthProviders: () => http.get<{ providers: T.OAuthProvider[] }>("/auth/oauth/providers"),
+  oauthStart: (provider: string, redirect_uri: string, allow_signup: boolean) =>
+    http.post<{ authorization_url: string; state: string }>(`/auth/oauth/${provider}/start`, { redirect_uri, allow_signup }),
+  oauthCallback: (provider: string, code: string, state?: string) => http.post<T.Session & { is_new_user?: boolean }>(`/auth/oauth/${provider}/callback`, { code, state }),
   cloverLogin: (token: string) => http.post<T.Session>("/auth/clover", { token }),
 };
 

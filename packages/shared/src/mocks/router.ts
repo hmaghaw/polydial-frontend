@@ -53,6 +53,11 @@ on("POST", "/auth/forgot-password", () => ({ message: "If that email has an acco
 on("POST", "/auth/reset-password", ({ body }) => (body.token ? { message: "Password updated." } : fail(400, "This reset link is missing its token.")), true);
 on("POST", "/auth/verify-email", ({ body }) => (body.token ? { message: "Email verified." } : fail(400, "This verification link is invalid or expired.")), true);
 on("POST", "/auth/resend-verification", () => ({ message: "Verification email sent." }), true);
+on("GET", "/auth/oauth/providers", () => ({ providers: [{ id: "google", label: "Google" }, { id: "linkedin", label: "LinkedIn" }] }), true);
+on("POST", "/auth/oauth/:provider/start", ({ body }) => {
+  const state = `mock-state-${Date.now()}`;
+  return { state, authorization_url: `${body.redirect_uri}?code=mock-code&state=${state}` };
+}, true);
 on("POST", "/auth/oauth/:provider/callback", ({ body }) => (body.code ? session() : fail(400, "Sign-in was cancelled.")), true);
 on("POST", "/auth/clover", ({ body }) => (body.token ? session() : fail(400, "This Clover link is missing its access token.")), true);
 

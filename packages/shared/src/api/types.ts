@@ -13,6 +13,7 @@ export interface User {
   department?: string; calls_handled?: number; satisfaction?: number;
 }
 export interface Session { token: string; user: User; business: Business }
+export interface OAuthProvider { id: "google" | "linkedin" | "microsoft" | (string & {}); label: string }
 
 export interface Service {
   service_id: ID; name: string; description: string | null; duration_minutes: number; price: number;
