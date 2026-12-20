@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CheckCircle2, MailCheck, XCircle } from "lucide-react";
 import { authApi } from "../api/endpoints";
 import { useAuth } from "../auth/AuthProvider";
 import { Button, Dialog, Loading } from "../ui/primitives";
+import type { OAuthProvider } from "../api/types";
 import { FormFields, validateFields, type FieldDef } from "../ui/FormDialog";
 import { Logo } from "../layout/Logo";
 import { env } from "../lib/env";
@@ -78,6 +79,7 @@ export function LoginPage({ allowSignup = true, home = "/" }: { allowSignup?: bo
 
   if (mode === "up") return (
     <AuthFrame title="Create your account" subtitle="Start with a free trial. You'll pick a phone number after verifying your email.">
+      <SocialButtons verb="Sign up" allowSignup next={next} />
       <form noValidate onSubmit={(e) => { e.preventDefault(); signup.run(async (v) => { await authApi.signup(v); setSentTo(v.email); }); }}>
         <ServerError msg={signup.serverError} />
         <FormFields fields={signupFields} values={signup.values} setValues={signup.setValues} errors={signup.errors} />
@@ -89,6 +91,7 @@ export function LoginPage({ allowSignup = true, home = "/" }: { allowSignup?: bo
   );
   return (
     <AuthFrame title="Sign in" subtitle="Manage your AI receptionist, calls and menu.">
+      <SocialButtons verb="Continue" allowSignup={allowSignup} next={next} />
       <form noValidate onSubmit={(e) => { e.preventDefault(); login.run(async (v) => signIn(await authApi.login(v.email, v.password))); }}>
         <ServerError msg={login.serverError} />
         <FormFields fields={loginFields} values={login.values} setValues={login.setValues} errors={login.errors} />
@@ -99,6 +102,59 @@ export function LoginPage({ allowSignup = true, home = "/" }: { allowSignup?: bo
       {allowSignup && <p className="mt-6 text-center text-sm text-ink-soft">New to PolyDial? <button className="font-medium text-signal hover:underline" onClick={() => setMode("up")}>Create an account</button></p>}
       <ForgotPasswordDialog open={forgot} onClose={() => setForgot(false)} />
     </AuthFrame>
+  );
+}
+
+const OAUTH_KEY = "pd_oauth";
+const ProviderIcon = ({ id }: { id: string }) => {
+  if (id === "google") return (
+    <svg viewBox="0 0 48 48" className="h-4 w-4" aria-hidden>
+      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.3 5.7c4.3-3.9 7-9.8 7-17.1z" />
+      <path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s.9 7.4 2.7 10.7l7.8-6.1z" />
+      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.3-5.7c-2 1.4-4.8 2.3-8.6 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z" />
+    </svg>);
+  if (id === "linkedin") return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+      <path fill="#0A66C2" d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z" />
+    </svg>);
+  if (id === "microsoft") return (
+    <svg viewBox="0 0 23 23" className="h-4 w-4" aria-hidden>
+      <path fill="#F35325" d="M1 1h10v10H1z" /><path fill="#81BC06" d="M12 1h10v10H12z" />
+      <path fill="#05A6F0" d="M1 12h10v10H1z" /><path fill="#FFBA08" d="M12 12h10v10H12z" />
+    </svg>);
+  return null;
+};
+
+/** "Continue with Google / LinkedIn" buttons. Shows only the providers the API has keys for. */
+function SocialButtons({ verb, allowSignup, next }: { verb: string; allowSignup: boolean; next: string }) {
+  const [providers, setProviders] = useState<OAuthProvider[]>([]);
+  const [busy, setBusy] = useState<string>();
+  const [err, setErr] = useState<string>();
+  useEffect(() => { authApi.oauthProviders().then((r) => setProviders(r.providers)).catch(() => setProviders([])); }, []);
+  if (!providers.length) return null;
+  const go = async (id: string) => {
+    setBusy(id); setErr(undefined);
+    try {
+      const redirect = `${window.location.origin}/auth/${id}/callback`;
+      const { authorization_url, state } = await authApi.oauthStart(id, redirect, allowSignup);
+      sessionStorage.setItem(OAUTH_KEY, JSON.stringify({ state, next }));
+      window.location.assign(authorization_url);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't start sign-in."); setBusy(undefined); }
+  };
+  return (
+    <div className="mb-6">
+      <ServerError msg={err} />
+      <div className="space-y-2">
+        {providers.map((p) => (
+          <Button key={p.id} type="button" variant="secondary" className="w-full" loading={busy === p.id} disabled={!!busy}
+            icon={<ProviderIcon id={p.id} />} onClick={() => go(p.id)}>{verb} with {p.label}</Button>
+        ))}
+      </div>
+      <div className="mt-6 flex items-center gap-3 text-xs uppercase tracking-wide text-ink-mute">
+        <span className="h-px flex-1 bg-line" />or use email<span className="h-px flex-1 bg-line" />
+      </div>
+    </div>
   );
 }
 
@@ -176,8 +232,20 @@ export function AuthCallbackPage({ home = "/" }: { home?: string }) {
   const [p] = useSearchParams();
   const { signIn } = useAuth();
   const nav = useNavigate();
-  return <StatusPage run={async () => { signIn(await authApi.oauthCallback(provider, p.get("code") ?? "", p.get("state") ?? undefined)); nav(home, { replace: true }); }}
-    okTitle="Signed in" okBody="Redirecting…" failTitle={`Couldn't sign in with ${provider}`} />;
+  const once = useRef<Promise<void>>();
+  const label = provider ? provider[0].toUpperCase() + provider.slice(1) : "that account";
+  const run = () => (once.current ??= (async () => {
+    // The provider sends the user back here with ?code&state (or ?error if they said no).
+    let saved: { state?: string; next?: string } = {};
+    try { saved = JSON.parse(sessionStorage.getItem(OAUTH_KEY) ?? "{}"); } catch { /* ignore */ }
+    if (p.get("error")) throw new Error("Sign-in was cancelled.");
+    const state = p.get("state") ?? "";
+    if (!state || state !== saved.state) throw new Error("This sign-in attempt expired or didn't start here. Please try again.");
+    sessionStorage.removeItem(OAUTH_KEY);
+    signIn(await authApi.oauthCallback(provider, p.get("code") ?? "", state));
+    nav(saved.next || home, { replace: true });
+  })());
+  return <StatusPage run={run} okTitle="Signed in" okBody="Redirecting…" failTitle={`Couldn't sign in with ${label}`} />;
 }
 
 export function CloverLoginPage({ home = "/" }: { home?: string }) {
